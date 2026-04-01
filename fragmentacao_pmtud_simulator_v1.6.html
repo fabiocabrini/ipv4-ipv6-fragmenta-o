@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Simulador de Fragmentação IPv4 / IPv6 PMTUD</title>
+<style>
+  :root {
+    --bg:  #f7f5ef; --bg2: #eeeae0; --bg3: #e3dfd4;
+    --brd: rgba(40,38,32,.15); --brd2: rgba(40,38,32,.28);
+    --tx:  #2c2c2a; --tx2: #5f5e5a; --tx3: #888780;
+    --ok:  #1D9E75; --warn: #BA7517; --err: #A32D2D; --inf: #185FA5;
+    --rad: 8px; --font: 'Courier New', Courier, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1a1a18; --bg2: #242422; --bg3: #2e2e2b;
+      --brd: rgba(210,205,190,.12); --brd2: rgba(210,205,190,.25);
+      --tx: #d3d1c7; --tx2: #888780; --tx3: #5f5e5a;
+    }
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: var(--font); background: var(--bg); color: var(--tx); min-height: 100vh; padding: 20px; max-width: 920px; margin: 0 auto; }
+  h1  { font-size: 15px; font-weight: bold; border-bottom: 0.5px solid var(--brd2); padding-bottom: 8px; margin-bottom: 14px; }
+  h1 span { color: var(--tx3); font-weight: normal; font-size: 11px; margin-left: 8px; }
+
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  .tab  { padding: 5px 14px; border: 0.5px solid var(--brd2); border-radius: var(--rad); font-size: 12px; cursor: pointer; background: var(--bg2); color: var(--tx2); font-family: var(--font); transition: all .15s; }
+  .tab.active { background: var(--tx); color: var(--bg); border-color: transparent; }
+  .tab:hover:not(.active) { background: var(--bg3); }
+
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  @media(max-width:600px){ .controls { grid-template-columns: 1fr; } }
+  .ctrl { background: var(--bg2); border: 0.5px solid var(--brd); border-radius: var(--rad); padding: 10px 12px; }
+  .ctrl label { font-size: 10px; color: var(--tx3); display: block; margin-bottom: 5px; text-transform: uppercase; letter-spacing: .07em; }
+  .crow { display: flex; align-items: center; gap: 8px; }
+  .crow input[type=range] { flex: 1; accent-color: var(--inf); }
+  .crow span { font-size: 12px; font-weight: bold; min-width: 50px; text-align: right; }
+  select { font-family: var(--font); font-size: 12px; background: var(--bg); border: 0.5px solid var(--brd2); border-radius: var(--rad); padding: 5px 8px; color: var(--tx); width: 100%; cursor: pointer; }
+
+  #cvs { width: 100%; height: 320px; border: 0.5px solid var(--brd); border-radius: var(--rad); background: var(--bg2); display: block; }
+
+  .stats { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .sc { background: var(--bg2); border: 0.5px solid var(--brd); border-radius: var(--rad); padding: 8px 12px; flex: 1; min-width: 80px; }
+  .sc .sv { font-size: 18px; font-weight: bold; }
+  .sc .sl { font-size: 10px; color: var(--tx3); text-transform: uppercase; letter-spacing: .06em; margin-top: 2px; }
+
+  #fd { margin-top: 10px; background: var(--bg2); border: 0.5px solid var(--brd); border-radius: var(--rad); padding: 10px 12px; min-height: 72px; }
+  .fdt { font-weight: bold; font-size: 11px; margin-bottom: 6px; }
+  .fr  { display: flex; gap: 3px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; }
+  .fs  { height: 22px; border-radius: 3px; display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: bold; white-space: nowrap; padding: 0 5px; }
+  .fs.g  { background: #1D9E75; color:#fff; }
+  .fs.b  { background: #378ADD; color:#fff; }
+  .fs.o  { background: #EF9F27; color:#fff; }
+  .fs.r  { background: #E24B4A; color:#fff; }
+  .fs.p  { background: #8B3DBA; color:#fff; }
+  .sep   { color: var(--tx3); font-size: 11px; margin: 0 2px; }
+
+  .brow { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  button { font-family: var(--font); font-size: 11px; padding: 7px 16px; border: 0.5px solid var(--brd2); border-radius: var(--rad); background: var(--bg); color: var(--tx); cursor: pointer; transition: all .15s; }
+  button:hover { background: var(--bg3); }
+  button.pri { background: var(--tx); color: var(--bg); border-color: transparent; }
+  button:disabled { opacity: .35; cursor: not-allowed; }
+
+  #log { margin-top: 10px; background: var(--bg2); border: 0.5px solid var(--brd); border-radius: var(--rad); padding: 8px 10px; height: 170px; overflow-y: auto; font-size: 11px; line-height: 1.7; }
+  .en  { border-bottom: 0.5px solid var(--brd); padding: 2px 0; display: flex; gap: 8px; }
+  .en:last-child { border-bottom: none; }
+  .ts  { color: var(--tx3); min-width: 52px; }
+  .ok  { color: var(--ok); }
+  .wn  { color: var(--warn); }
+  .er  { color: var(--err); }
+  .in  { color: var(--inf); }
+
+  footer { margin-top: 18px; padding-top: 10px; border-top: 0.5px solid var(--brd); font-size: 10px; color: var(--tx3); line-height: 1.9; }
+</style>
+</head>
+<body>
+
+<h1>Simulador — Fragmentação IPv4 / IPv6 &amp; PMTUD <span>v1.2 · PMTUD iterativo fim a fim · remontagem exclusiva no destino final (RFC 791 / RFC 8200)</span></h1>
+
+<div class="tabs">
+  <button class="tab active" onclick="setMode('ipv4')">IPv4 — Fragmentação</button>
+  <button class="tab"        onclick="setMode('ipv6')">IPv6 — PMTUD</button>
+  <button class="tab"        onclick="setMode('pmtud4')">IPv4 — PMTUD (DF=1)</button>
+</div>
+
+<div class="controls">
+  <div class="ctrl">
+    <label>Tamanho do pacote (bytes)</label>
+    <div class="crow">
+      <input type="range" id="pkt-sz" min="100" max="4000" value="1500" step="10" oninput="onSz(this.value)">
+      <span id="sz-lbl">1500 B</span>
+    </div>
+  </div>
+  <div class="ctrl">
+    <label>Cenário de rota</label>
+    <select id="scen" onchange="onScen(this.value)">
+      <option value="basic">Básico (Ethernet → ADSL → Fibra)</option>
+      <option value="tunnel">Túnel GRE (+24B overhead por enlace)</option>
+      <option value="mixed">Misto (Ethernet + PPPoE + ATM AAL5)</option>
+      <option value="df">DF=1 Black Hole (ICMP filtrado)</option>
+    </select>
+  </div>
+</div>
+
+<canvas id="cvs"></canvas>
+
+<div class="stats">
+  <div class="sc"><div class="sv" id="s-fr">0</div><div class="sl">Fragmentos</div></div>
+  <div class="sc"><div class="sv" id="s-oh">0 B</div><div class="sl">Overhead hdr</div></div>
+  <div class="sc"><div class="sv" id="s-pm">—</div><div class="sl">Path MTU</div></div>
+  <div class="sc"><div class="sv" id="s-dr">0</div><div class="sl">Drops/ICMP</div></div>
+</div>
+
+<div id="fd">
+  <div class="fdt">Estrutura do pacote / fragmentos</div>
+  <div id="fdb" style="color:var(--tx2);font-size:11px">Clique em "▶ Enviar pacote" para iniciar.</div>
+</div>
+
+<div class="brow">
+  <button class="pri" id="b-send" onclick="sendPkt()">▶ Enviar pacote</button>
+  <button id="b-step" onclick="stepSim()" disabled>→ Próximo passo</button>
+  <button onclick="resetSim()">↺ Resetar</button>
+</div>
+
+<div id="log"><div class="en"><span class="ts">00:00</span><span class="in">Simulador v1.2 — PMTUD iterativo fim a fim · remontagem exclusiva no destino final.</span></div></div>
+
+<footer>
+  RFC 791 §3.2 — IPv4: qualquer roteador pode fragmentar; remontagem SOMENTE no destino. ·
+  RFC 8200 §4.5 — IPv6: roteadores NUNCA fragmentam; fonte fragmenta após ICMPv6 PTB; remontagem SOMENTE no destino. ·
+  RFC 1191 — PMTUD IPv4 com DF=1 e ICMP tipo 3/4. · RFC 4821 — PMTUD robusta (sem ICMP). · RFC 8899 — DPLPMTUD.
+</footer>
+
+<script>
+/* ══════════════════════════════════════════════════
+   ESTADO GLOBAL
+══════════════════════════════════════════════════ */
+const C   = document.getElementById('cvs');
+const ctx = C.getContext('2d');
+const CH  = 320;  // altura canvas
+
+let mode      = 'ipv4';
+let scenario  = 'basic';
+let pktSize   = 1500;
+let running   = false;
+let steps     = [], si = 0;
+let drops     = 0, pmtStat = 0, nfrags = 0, ohStat = 0, lt = 0;
+let parts     = [], icmps  = [];
+let tmr       = null;
+
+/* ══════════════════════════════════════════════════
+   TOPOLOGIAS
+══════════════════════════════════════════════════ */
+const TOPOS = {
+  basic: {
+    nodes: [
+      {id:'src',label:'Host A',  sub:'Origem',    x:.07},
+      {id:'r1', label:'Router 1',sub:'Eth GW',    x:.28},
+      {id:'r2', label:'Router 2',sub:'CPE ADSL',  x:.50},
+      {id:'r3', label:'Router 3',sub:'Fibra PoP', x:.72},
+      {id:'dst',label:'Host B',  sub:'DESTINO',   x:.93},
+    ],
+    links:[
+      {from:'src',to:'r1', mtu:1500,label:'1500',tech:'Ethernet' },
+      {from:'r1', to:'r2', mtu:1492,label:'1492',tech:'PPPoE'    },
+      {from:'r2', to:'r3', mtu:576, label:'576', tech:'ADSL WAN' },
+      {from:'r3', to:'dst',mtu:9000,label:'9000',tech:'Jumbo Eth'},
+    ]
+  },
+  tunnel:{
+    nodes:[
+      {id:'src',label:'Host A',   sub:'Origem',  x:.07},
+      {id:'r1', label:'Tunnel EP',sub:'GRE In',  x:.28},
+      {id:'r2', label:'Core ISP', sub:'Transit', x:.50},
+      {id:'r3', label:'Tunnel EP',sub:'GRE Out', x:.72},
+      {id:'dst',label:'Host B',   sub:'DESTINO', x:.93},
+    ],
+    links:[
+      {from:'src',to:'r1', mtu:1500,label:'1500',tech:'Ethernet'},
+      {from:'r1', to:'r2', mtu:1476,label:'1476',tech:'GRE+IP'  },
+      {from:'r2', to:'r3', mtu:1476,label:'1476',tech:'GRE+IP'  },
+      {from:'r3', to:'dst',mtu:1500,label:'1500',tech:'Ethernet'},
+    ]
+  },
+  mixed:{
+    nodes:[
+      {id:'src',label:'Host A',sub:'LAN',      x:.07},
+      {id:'r1', label:'CPE',   sub:'PPPoE',    x:.28},
+      {id:'r2', label:'DSLAM', sub:'ATM AAL5', x:.50},
+      {id:'r3', label:'BRAS',  sub:'WAN Core', x:.72},
+      {id:'dst',label:'Host B',sub:'DESTINO',  x:.93},
+    ],
+    links:[
+      {from:'src',to:'r1', mtu:1500,label:'1500',tech:'Ethernet'},
+      {from:'r1', to:'r2', mtu:1492,label:'1492',tech:'PPPoE'   },
+      {from:'r2', to:'r3', mtu:1400,label:'1400',tech:'ATM AAL5'},
+      {from:'r3', to:'dst',mtu:1500,label:'1500',tech:'Ethernet'},
+    ]
+  },
+  df:{
+    nodes:[
+      {id:'src',label:'Host A',  sub:'DF=1 TCP',x:.07},
+      {id:'r1', label:'Edge FW', sub:'Filtro',  x:.28},
+      {id:'r2', label:'Router 2',sub:'WAN',     x:.50},
+      {id:'r3', label:'Router 3',sub:'Core',    x:.72},
+      {id:'dst',label:'Host B',  sub:'DESTINO', x:.93},
+    ],
+    links:[
+      {from:'src',to:'r1', mtu:1500,label:'1500',tech:'Ethernet'},
+      {from:'r1', to:'r2', mtu:576, label:'576', tech:'WAN'     },
+      {from:'r2', to:'r3', mtu:1500,label:'1500',tech:'Ethernet'},
+      {from:'r3', to:'dst',mtu:1500,label:'1500',tech:'Ethernet'},
+    ]
+  }
+};
+
+const T    = () => TOPOS[scenario];
+const cw   = () => C.clientWidth;
+const nx   = id  => T().nodes.find(n=>n.id===id).x * cw();
+const dark = ()  => matchMedia('(prefers-color-scheme:dark)').matches;
+const cl   = (l,d) => dark()?d:l;
+const pathMTU = () => Math.min(...T().links.map(l=>l.mtu));
+
+function lkColor(mtu){
+  if(pktSize > mtu)         return '#E24B4A';
+  if(pktSize > mtu*0.85)    return '#EF9F27';
+  return '#1D9E75';
+}
+
+/* ══════════════════════════════════════════════════
+   CANVAS
+══════════════════════════════════════════════════ */
+function resize(){
+  const d=devicePixelRatio||1;
+  C.width =C.clientWidth*d; C.height=CH*d;
+  ctx.setTransform(d,0,0,d,0,0);
+}
+
+function draw(){
+  resize();
+  ctx.clearRect(0,0,cw(),CH);
+  const t=T(), cy=CH/2;
+
+  /* enlaces */
+  t.links.forEach(lk=>{
+    const ax=nx(lk.from),bx=nx(lk.to),mx=(ax+bx)/2;
+    const col=lkColor(lk.mtu);
+    ctx.save();
+    ctx.strokeStyle=col; ctx.lineWidth=2.5; ctx.globalAlpha=.5;
+    ctx.beginPath(); ctx.moveTo(ax,cy); ctx.lineTo(bx,cy); ctx.stroke();
+    ctx.globalAlpha=1;
+    ctx.font='bold 10px monospace'; ctx.fillStyle=col; ctx.textAlign='center';
+    ctx.fillText('MTU '+lk.label, mx, cy-22);
+    ctx.font='9px monospace'; ctx.fillStyle=cl('#888780','#5f5e5a');
+    ctx.fillText(lk.tech, mx, cy-10);
+    ctx.restore();
+  });
+
+  /* partículas */
+  [...parts,...icmps].forEach(p=>{
+    ctx.save(); ctx.globalAlpha=p.a??1; ctx.fillStyle=p.c;
+    ctx.beginPath(); ctx.roundRect(p.x-p.w/2,p.y-9,p.w,18,3); ctx.fill();
+    if(p.lbl){ctx.font='bold 8px monospace';ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(p.lbl,p.x,p.y+3);}
+    ctx.restore();
+  });
+
+  /* nós */
+  t.nodes.forEach(n=>{
+    const px=nx(n.id), isDst=n.id==='dst';
+    ctx.save();
+    ctx.fillStyle  =isDst?cl('#d8f0e8','#0f3d28'):cl('#f0ede6','#2a2a28');
+    ctx.strokeStyle=isDst?'#1D9E75':cl('#888780','#5f5e5a');
+    ctx.lineWidth  =isDst?1.5:.5;
+    ctx.beginPath(); ctx.roundRect(px-34,cy-23,68,46,8); ctx.fill(); ctx.stroke();
+    ctx.font='bold 11px monospace';
+    ctx.fillStyle=isDst?'#0f6e56':cl('#2c2c2a','#d3d1c7'); ctx.textAlign='center';
+    ctx.fillText(n.label,px,cy-5);
+    ctx.font='9px monospace';
+    ctx.fillStyle=isDst?'#1D9E75':cl('#5f5e5a','#888780');
+    ctx.fillText(n.sub,px,cy+9);
+    ctx.restore();
+  });
+
+  /* barra */
+  ctx.save(); ctx.font='bold 10px monospace';
+  ctx.fillStyle=pktSize>pathMTU()?'#E24B4A':'#1D9E75'; ctx.textAlign='left';
+  ctx.fillText(`Pacote: ${pktSize}B  |  Path MTU: ${pathMTU()}B  |  Modo: ${mode.toUpperCase()}  |  Remontagem: somente no Host B`,10,CH-10);
+  ctx.restore();
+}
+
+/* ══════════════════════════════════════════════════
+   ANIMAÇÃO
+══════════════════════════════════════════════════ */
+function ease(t){return t<.5?2*t*t:-1+(4-2*t)*t;}
+
+function tick(){
+  draw();
+  const cy=CH/2;
+  parts=parts.filter(p=>{
+    p.t+=.013; if(p.t>=1)return false;
+    const ax=nx(p.from),bx=nx(p.to);
+    p.x=ax+(bx-ax)*ease(p.t); p.y=cy+Math.sin(p.t*Math.PI)*(p.arc||-16); return true;
+  });
+  icmps=icmps.filter(p=>{
+    p.t+=.016; if(p.t>=1)return false;
+    const ax=nx(p.from),bx=nx(p.to);
+    p.x=ax+(bx-ax)*ease(p.t); p.y=cy+Math.sin(p.t*Math.PI)*24; p.a=1-p.t; return true;
+  });
+  requestAnimationFrame(tick);
+}
+
+/* ══════════════════════════════════════════════════
+   BUILD STEPS
+   ─────────────────────────────────────────────────
+   REGRA CENTRAL (RFC 791 §3.2 / RFC 8200 §4.5):
+   • Roteadores IPv4 podem fragmentar, NUNCA remontam.
+   • Roteadores IPv6 NÃO fragmentam, NUNCA remontam.
+   • Remontagem ocorre EXCLUSIVAMENTE no host destino.
+══════════════════════════════════════════════════ */
+function buildSteps(){
+  steps=[];
+  const t=T(), ipH=mode==='ipv6'?40:20, pmtu=pathMTU();
+
+  /* ── IPv4: fragmentação por roteadores ── */
+  if(mode==='ipv4'){
+    // pending = fragmentos atualmente em trânsito (ainda não chegaram ao destino)
+    let pending=[{off:0,size:pktSize,mf:false,id:0x1234}];
+
+    for(let i=0;i<t.links.length;i++){
+      const lk=t.links[i];
+      const next=[];
+      let hadFrag=false;
+
+      pending.forEach(frag=>{
+        if(frag.size<=lk.mtu){
+          // cabe: encaminha intacto
+          next.push(frag);
+        } else {
+          // não cabe: roteador fragmenta (mas NÃO remonta)
+          // RFC 791: maxD deve ser múltiplo de 8 (unidade do campo Fragment Offset)
+          const maxD=Math.floor((lk.mtu-ipH)/8)*8;
+          if(maxD<=0){
+            // MTU menor que cabeçalho IP — situação patológica, descarta
+            next.push(frag); return;
+          }
+          let localOff=0; const pay=frag.size-ipH; // payload do fragmento atual
+          while(localOff<pay){
+            const chunk=Math.min(maxD,pay-localOff);
+            // off absoluto = off do fragmento pai + offset local (ambos em bytes; campo armazena /8)
+            next.push({
+              off: frag.off + localOff,
+              size: chunk + ipH,
+              mf: (localOff + chunk) < pay || frag.mf, // MF=1 se há mais após este OU o pai já tinha MF
+              id: frag.id
+            });
+            localOff += chunk;
+          }
+          hadFrag=true;
+        }
+      });
+
+      if(hadFrag){
+        steps.push({
+          type:'fragment',
+          link:lk, fn:lk.from, tn:lk.to,
+          inF:[...pending], outF:[...next],
+          note:`${lk.from}→${lk.to} (MTU ${lk.mtu}B): roteador fragmenta `
+              +`${pending.length} pkt(s) em ${next.length} fragmentos `
+              +`(maxPayload/frag=${Math.floor((lk.mtu-ipH)/8)*8}B). `
+              +`Fragmentos seguem individualmente — roteador NÃO remonta (RFC 791 §3.2).`
+        });
+      } else {
+        steps.push({
+          type:'forward',
+          link:lk, fn:lk.from, tn:lk.to,
+          nf:pending.length,
+          note:`${lk.from}→${lk.to} (MTU ${lk.mtu}B): ${pending.length} fragmento(s) `
+              +`≤ MTU — encaminhados sem alteração.`
+        });
+      }
+      pending=next;
+    }
+
+    // Remontagem SOMENTE no Host B (destino final)
+    steps.push({
+      type:'reassemble',
+      nf:pending.length,
+      payload:pktSize-ipH,
+      note:`Host B (destino final) remonta ${pending.length} fragmento(s) → `
+          +`payload ${pktSize-ipH}B restaurado. `
+          +`Nenhum roteador intermediário remontou (RFC 791 §3.2).`
+    });
+    nfrags=pending.length; ohStat=(pending.length-1)*ipH; pmtStat=pmtu;
+
+  /* ── IPv6: PMTUD iterativo fim a fim ── */
+  } else if(mode==='ipv6'){
+    let currentSize=pktSize;
+    let disco=Infinity;
+    let blocked=false;
+    let probeRound=1;
+
+    // Sondagem iterativa: fonte envia, roteador bloqueia, fonte reduz, tenta de novo
+    // Continua até o pacote chegar ao destino ou encontrar o PMTU real
+    let foundAllBottlenecks=false;
+
+    while(!foundAllBottlenecks){
+      let hitBlock=false;
+
+      // Tenta enviar pacote de currentSize — percorre enlace por enlace
+      for(let i=0;i<t.links.length;i++){
+        const lk=t.links[i];
+        if(currentSize>lk.mtu){
+          // Monta o caminho que a sonda percorreu até chegar ao bloqueio
+          const probePath=[];
+          for(let j=0;j<=i;j++){
+            probePath.push({from:t.links[j].from, to:t.links[j].to});
+          }
+
+          steps.push({
+            type:'icmpv6', link:lk, fn:lk.from, tn:lk.to,
+            probePath: probePath,
+            probeSize: currentSize,
+            note:`Sondagem #${probeRound}: pacote ${currentSize}B percorre `
+                +probePath.slice(0,-1).map(p=>`${p.from}→${p.to}`).join(', ')
+                +(probePath.length>1?' e ':'')
+                +`chega em ${t.nodes[i+1].label}. `
+                +`Próximo enlace (${lk.from}→${lk.to}) tem MTU ${lk.mtu}B — `
+                +`roteador IPv6 NÃO fragmenta (RFC 8200 §4.5). `
+                +`Descarta e envia ICMPv6 Tipo 2 "Packet Too Big" (MTU=${lk.mtu}B) de volta à FONTE.`
+          });
+
+          disco=Math.min(disco,lk.mtu);
+          currentSize=lk.mtu; // fonte ajusta para o MTU informado
+          blocked=true;
+          hitBlock=true;
+          drops++;
+          probeRound++;
+
+          // Step: fonte recebe ICMPv6 e ajusta
+          steps.push({
+            type:'v6adjust', mtu:lk.mtu, probeRound,
+            note:`FONTE recebe ICMPv6 PTB (MTU=${lk.mtu}B). `
+                +`Ajusta tamanho do pacote para ${lk.mtu}B e tenta novamente.`
+          });
+
+          break; // tenta de novo com tamanho reduzido
+        }
+        // Enlace OK para esta sonda — continua para o próximo
+      }
+
+      if(!hitBlock){
+        // Pacote de currentSize passou por TODOS os enlaces — PMTU descoberto!
+        // Se nunca houve bloqueio, disco ainda é Infinity: usamos o menor MTU do caminho
+        if(disco===Infinity) disco=Math.min(...t.links.map(l=>l.mtu));
+        const probePath=t.links.map(lk=>({from:lk.from,to:lk.to}));
+        steps.push({
+          type:'v6probe_ok', probePath, probeSize: currentSize,
+          note:`Sondagem #${probeRound}: pacote ${currentSize}B percorre todos os enlaces `
+              +`sem bloqueio → PMTU descoberto: ${disco}B.`
+        });
+        foundAllBottlenecks=true;
+      }
+    }
+
+    if(blocked){
+      const feh=8;
+      // maxPay: payload máximo por fragmento (disco - IPv6 fixo 40B - Fragment EH 8B), múltiplo de 8
+      const maxPay=Math.floor((disco-40-feh)/8)*8;
+      const pay=pktSize-40;
+      const nf=maxPay>0?Math.ceil(pay/maxPay):1;
+
+      // Fonte fragmenta com Fragment Extension Header
+      steps.push({
+        type:'v6src', disco, nf, maxPay,
+        note:`FONTE fragmenta o datagrama original (${pktSize}B) com PMTU=${disco}B. `
+            +`Adiciona Fragment Extension Header (8B) e cria ${nf} frag(s) `
+            +`de ≤${disco}B (maxPayload/frag=${maxPay}B).`
+      });
+
+      // Fragmentos percorrem TODOS os enlaces até o destino
+      for(let i=0;i<t.links.length;i++){
+        const lk=t.links[i];
+        steps.push({
+          type:'fwd_frags', link:lk, fn:lk.from, tn:lk.to, nf,
+          note:`${lk.from}→${lk.to}: ${nf} fragmento(s) IPv6 encaminhados (≤${disco}B cada). `
+              +`Roteadores encaminham sem processar Fragment EH — SEM remontagem.`
+        });
+      }
+
+      // Remontagem SOMENTE no destino
+      steps.push({
+        type:'reassemble', nf, payload:pktSize-40,
+        note:`Host B (destino final) remonta ${nf} fragmento(s) → payload ${pktSize-40}B. `
+            +`Identificação via Next Header=44 + campo Identification (RFC 8200 §4.5).`
+      });
+      nfrags=nf; ohStat=nf*feh; pmtStat=disco;
+    } else {
+      // Pacote original já cabe em todos os enlaces sem fragmentação
+      for(let i=0;i<t.links.length;i++){
+        const lk=t.links[i];
+        steps.push({
+          type:'forward', link:lk, fn:lk.from, tn:lk.to, nf:1,
+          note:`${lk.from}→${lk.to} (MTU ${lk.mtu}B): ${pktSize}B passa — MTU suficiente.`
+        });
+      }
+      steps.push({type:'ok',note:`Pacote ${pktSize}B chega ao destino sem fragmentação. Path MTU suficiente.`});
+      nfrags=1; ohStat=0; pmtStat=pathMTU();
+    }
+
+  /* ── IPv4 PMTUD com DF=1 ── */
+  } else {
+    let pmtud=pktSize, blocked=false;
+    for(let i=0;i<t.links.length;i++){
+      const lk=t.links[i];
+      if(pktSize>lk.mtu){
+        if(scenario==='df'){
+          steps.push({
+            type:'blackhole', link:lk,
+            note:`▲ BLACK HOLE: ${t.nodes[i+1].label} descarta silenciosamente `
+                +`(${pktSize}B > MTU ${lk.mtu}B, DF=1). ICMP filtrado. `
+                +`Fonte não recebe notificação → TCP trava em retransmissões.`
+          });
+          drops++; blocked=true; break;
+        }
+        steps.push({
+          type:'icmp4', link:lk, fn:lk.from, tn:lk.to,
+          note:`${t.nodes[i+1].label}: descarta (${pktSize}B > MTU ${lk.mtu}B, DF=1) `
+              +`→ ICMP Tipo 3 Código 4 "Frag Needed" (Next-Hop MTU=${lk.mtu}B) → FONTE.`
+        });
+        drops++; pmtud=Math.min(pmtud,lk.mtu); blocked=true;
+      } else {
+        steps.push({
+          type:'forward', link:lk, fn:lk.from, tn:lk.to, nf:1,
+          note:`${lk.from}→${lk.to} (MTU ${lk.mtu}B): DF=1 OK — ${pktSize}B passa.`
+        });
+      }
+    }
+    if(blocked && scenario!=='df'){
+      steps.push({
+        type:'retry', pmtu:pmtud,
+        note:`Fonte ajusta MSS → reenvia com ${pmtud}B (DF=1). Path MTU descoberto. `
+            +`Sem fragmentação. Cache PMTU atualizada (RFC 1191 §5).`
+      });
+      // Pacote ajustado percorre todo o caminho até o destino
+      for(let i=0;i<t.links.length;i++){
+        const lk=t.links[i];
+        steps.push({
+          type:'fwd_retry', link:lk, fn:lk.from, tn:lk.to, pmtu:pmtud,
+          note:`${lk.from}→${lk.to}: pacote ${pmtud}B encaminhado (DF=1, PMTU OK).`
+        });
+      }
+      steps.push({
+        type:'ok_dst',
+        note:`Host B recebe pacote ${pmtud}B. Entrega sem fragmentação.`
+      });
+    }
+    pmtStat=pmtud;
+    nfrags=blocked?(scenario==='df'?0:1):1;
+    ohStat=0;
+  }
+}
+
+/* ══════════════════════════════════════════════════
+   EXECUÇÃO
+══════════════════════════════════════════════════ */
+function sendPkt(){
+  if(running)return;
+  resetState(); buildSteps(); updStats();
+  running=true; si=0;
+  document.getElementById('b-send').disabled=true;
+  document.getElementById('b-step').disabled=false;
+  runNext();
+}
+function stepSim(){ if(si<steps.length)runNext(); }
+
+function runNext(){
+  if(si>=steps.length){finish();return;}
+  const s=steps[si++];
+  // Limpa partículas do step anterior para evitar sobreposição no canvas
+  parts=[];
+  execStep(s);
+
+  // Calcula quantas partículas serão lançadas e o delay da última
+  const MAX_VIS=8;
+  let lastSpawnDelay=0;
+  if(['fragment','forward','fwd_retry','fwd_frags','reassemble'].includes(s.type)){
+    const nParts=Math.min(
+      s.type==='fragment'  ? s.outF.length :
+      s.type==='reassemble'? s.nf :
+      (s.nf||1), MAX_VIS
+    );
+    if(nParts>1) lastSpawnDelay=(nParts-1)*120;
+  } else if(s.type==='v6src'){
+    lastSpawnDelay=Math.min(s.nf,MAX_VIS)*130;
+  }
+  // Cada partícula dura ~1250ms (t cresce 0.013/frame @ ~60fps)
+  const PARTICLE_LIFE=1250;
+  const delay=Math.max(1600, lastSpawnDelay+PARTICLE_LIFE+200);
+
+  // Overrides para steps com animação própria de sondagem
+  const finalDelay=
+    (s.type==='icmpv6' && s.probePath)   ? Math.max(2000, s.probePath.length*600+1400) :
+    (s.type==='v6probe_ok' && s.probePath)? Math.max(2000, s.probePath.length*500+1400) :
+    delay;
+
+  tmr=setTimeout(()=>{ if(running){if(si<steps.length)runNext();else finish();} },finalDelay);
+}
+
+function finish(){
+  running=false;
+  document.getElementById('b-send').disabled=false;
+  document.getElementById('b-step').disabled=true;
+  addLog('ok','✓ Simulação concluída.');
+}
+
+function execStep(s){
+  const cls=s.type==='blackhole'?'er':
+    ['fragment','icmp4','icmpv6','fwd_frags','v6adjust'].includes(s.type)?'wn':
+    ['v6probe_ok','ok','ok_dst'].includes(s.type)?'ok':'in';
+  addLog(cls,s.note);
+  renderDetail(s);
+  spawnP(s);
+  updStats();
+}
+
+/* ── spawn partículas ── */
+function spawnP(s){
+  const cy=CH/2;
+  // CAP pedagógico: mostra até MAX_VIS fragmentos, consistente em todos os steps
+  const MAX_VIS=8;
+  const pkt=(from,to,c,w,lbl,delay)=>{
+    setTimeout(()=>parts.push({from,to,t:0,c,w,lbl,x:nx(from),y:cy,arc:-16,a:1}),delay);
+  };
+
+  if(s.type==='forward'||s.type==='fwd_retry'){
+    if(s.nf && s.nf>1){
+      const num=Math.min(s.nf,MAX_VIS);
+      for(let i=0;i<num;i++) pkt(s.fn,s.tn,'#EF9F27',22,`F${i+1}`,i*120);
+    } else {
+      pkt(s.fn,s.tn,'#378ADD',34,null,0);
+    }
+
+  } else if(s.type==='fragment'){
+    const num=Math.min(s.outF.length,MAX_VIS);
+    for(let i=0;i<num;i++) pkt(s.fn,s.tn,'#EF9F27',22,`F${i+1}`,i*120);
+
+  } else if(s.type==='fwd_frags'){
+    const num=Math.min(s.nf,MAX_VIS);
+    for(let i=0;i<num;i++) pkt(s.fn,s.tn,'#EF9F27',22,`F${i+1}`,i*120);
+
+  } else if(s.type==='icmp4'){
+    setTimeout(()=>icmps.push({from:s.tn,to:s.fn,t:0,c:'#E24B4A',w:32,lbl:'ICMP',x:nx(s.tn),y:cy,a:1}),450);
+
+  } else if(s.type==='icmpv6'){
+    if(s.probePath && s.probePath.length>0){
+      let totalDelay=0;
+      s.probePath.forEach((seg)=>{
+        setTimeout(()=>parts.push({from:seg.from,to:seg.to,t:0,c:'#378ADD',w:34,lbl:'Probe',x:nx(seg.from),y:cy,arc:-16,a:1}),totalDelay);
+        totalDelay+=600;
+      });
+      setTimeout(()=>icmps.push({from:s.tn,to:'src',t:0,c:'#E24B4A',w:38,lbl:'ICMPv6',x:nx(s.tn),y:cy,a:1}),totalDelay+200);
+    } else {
+      pkt(s.fn,s.tn,'#378ADD',34,'Probe',0);
+      setTimeout(()=>icmps.push({from:s.tn,to:'src',t:0,c:'#E24B4A',w:38,lbl:'ICMPv6',x:nx(s.tn),y:cy,a:1}),700);
+    }
+
+  } else if(s.type==='v6src'){
+    // Step informativo: fonte prepara os fragmentos.
+    // A animação de trânsito fica nos steps fwd_frags subsequentes — sem spawn aqui.
+
+  } else if(s.type==='reassemble'){
+    // Remontagem é processamento interno do Host B — sem nova animação de trânsito.
+    // Os fragmentos já foram animados no step forward/fragment anterior.
+    // Apenas um pulso visual no nó destino para indicar a remontagem.
+    const t=T(); const lastLk=t.links[t.links.length-1];
+    setTimeout(()=>parts.push({from:lastLk.to,to:lastLk.to,t:0,c:'#1D9E75',w:48,lbl:'OK',x:nx(lastLk.to),y:CH/2,arc:0,a:1}),100);
+
+  } else if(s.type==='ok_dst'){
+    const t=T(); const lastLk=t.links[t.links.length-1];
+    pkt(lastLk.from,lastLk.to,'#1D9E75',36,null,0);
+
+  } else if(s.type==='blackhole'){
+    // pacote silenciosamente descartado — sem partícula
+
+  } else if(s.type==='v6adjust'){
+    // step informativo — sem partícula
+
+  } else if(s.type==='v6probe_ok'){
+    if(s.probePath && s.probePath.length>0){
+      let totalDelay=0;
+      s.probePath.forEach((seg)=>{
+        setTimeout(()=>parts.push({from:seg.from,to:seg.to,t:0,c:'#1D9E75',w:34,lbl:'Probe',x:nx(seg.from),y:cy,arc:-16,a:1}),totalDelay);
+        totalDelay+=500;
+      });
+    }
+  }
+}
+
+/* ── painel de detalhe ── */
+function renderDetail(s){
+  const fd=document.getElementById('fdb');
+  const ipH=mode==='ipv6'?40:20;
+
+  const bar=(items)=>{
+    let h='<div class="fr">';
+    items.forEach((it,i)=>{
+      h+=`<div class="fs ${it.cls}" style="min-width:${it.w||40}px">${it.txt}</div>`;
+      if(i<items.length-1)h+=`<span class="sep">${it.sep||'|'}</span>`;
+    });
+    return h+'</div>';
+  };
+
+  if(s.type==='fragment'){
+    const iH=ipH, out=s.outF;
+    let h=`<div style="margin-bottom:5px;color:var(--tx2);font-size:10px">`
+        +`Entrada: ${s.inF.length} pkt(s) → Saída: ${out.length} fragmentos · enlace ${s.fn}→${s.tn} (MTU ${s.link.mtu}B) · `
+        +`<span style="color:#E24B4A;font-weight:bold">roteador encaminha fragmentos, NÃO remonta</span></div>`
+        +`<div class="fr">`;
+    const maxShow=8;
+    out.slice(0,maxShow).forEach((f,i)=>{
+      const ds=f.size-iH; // payload deste fragmento (bytes)
+      const barW=Math.max(24,Math.min(64,Math.round(ds/8))); // escala proporcional segura
+      h+=`<div class="fs o" style="min-width:26px" title="IP Hdr ${iH}B">${iH}B</div>`;
+      h+=`<div class="fs b" style="min-width:${barW}px" title="dados ${ds}B · off=${f.off}B">${ds}B</div>`;
+      if(f.mf) h+=`<div class="fs p" style="width:22px" title="MF=1">MF</div>`;
+      if(i<Math.min(out.length,maxShow)-1) h+=`<span class="sep">|</span>`;
+    });
+    if(out.length>maxShow) h+=`<span style="color:var(--tx3);font-size:10px"> +${out.length-maxShow}…</span>`;
+    const maxD=Math.floor((s.link.mtu-iH)/8)*8;
+    h+=`</div><div style="font-size:10px;color:var(--tx3);margin-top:3px">`
+      +`Offset: campo 13 bits · unidade 8B · ID=0x${(s.outF[0]||{id:0x1234}).id.toString(16).toUpperCase()} em todos · MF=1 exceto último · maxPayload/frag=${maxD}B</div>`;
+    fd.innerHTML=h;
+
+  } else if(s.type==='icmpv6'){
+    const pathStr=s.probePath?s.probePath.map(p=>`${p.from}→${p.to}`).join(' → '):`${s.fn}→${s.tn}`;
+    fd.innerHTML=`<div style="margin-bottom:4px;color:var(--tx2);font-size:10px">`
+      +`Sonda: ${s.probeSize||'?'}B · Caminho: ${pathStr}</div>`
+      +`<div class="fr">`
+      +`<div class="fs b" style="min-width:100px">Probe ${s.probeSize||'?'}B</div>`
+      +`<span class="sep">→</span>`
+      +`<div class="fs r" style="min-width:180px">ICMPv6 Tipo 2 — Packet Too Big</div>`
+      +`<span class="sep">←</span>`
+      +`<div class="fs g" style="min-width:80px">MTU: ${s.link.mtu}B</div></div>`
+      +`<div style="font-size:10px;color:var(--tx3);margin-top:4px">`
+      +`Roteadores IPv6 descartam e notificam a fonte — NUNCA fragmentam (RFC 8200 §4.5).</div>`;
+
+  } else if(s.type==='icmp4'){
+    fd.innerHTML=`<div class="fr">`
+      +`<div class="fs r" style="min-width:210px">ICMP Tipo 3 Código 4 — Frag Needed</div>`
+      +`<span class="sep">←</span>`
+      +`<div class="fs g" style="min-width:100px">Next-Hop MTU: ${s.link.mtu}B</div></div>`
+      +`<div style="font-size:10px;color:var(--tx3);margin-top:4px">`
+      +`Fonte atualiza cache PMTU e reenvia com pacote menor (DF=1).</div>`;
+
+  } else if(s.type==='v6src'){
+    const showN=Math.min(s.nf,8);
+    let frags='';
+    for(let i=0;i<showN;i++){
+      frags+=`<div class="fs b" style="min-width:38px" title="IPv6 40B + Ext 8B + dados ≤${s.maxPay}B">F${i+1}</div>`;
+      if(i<showN-1) frags+=`<span class="sep">|</span>`;
+    }
+    if(s.nf>showN) frags+=`<span style="color:var(--tx3);font-size:10px"> +${s.nf-showN}…</span>`;
+    fd.innerHTML=`<div style="margin-bottom:5px;color:var(--tx2);font-size:10px">`
+      +`Fonte fragmenta: ${s.nf} frag(s) · PMTU=${s.disco}B · maxPayload/frag=${s.maxPay}B (múltiplo de 8 — RFC 8200 §4.5)</div>`
+      +`<div class="fr">`
+      +`<div class="fs b" style="min-width:50px">IPv6 40B</div>`
+      +`<span class="sep">+</span>`
+      +`<div class="fs p" style="min-width:50px">Ext Hdr 8B</div>`
+      +`<span class="sep">+</span>`
+      +`<div class="fs o" style="min-width:55px">payload ≤${s.maxPay}B</div>`
+      +`</div>`
+      +`<div class="fr" style="margin-top:4px">`+frags+`</div>`
+      +`<div style="font-size:10px;color:var(--tx3);margin-top:3px">`
+      +`Next Header=44 · Identification único por datagrama · M flag (More Fragments).</div>`;
+
+  } else if(s.type==='fwd_frags'){
+    fd.innerHTML=`<div style="color:var(--tx2);font-size:10px;margin-bottom:4px">`
+      +`${s.nf} fragmento(s) em trânsito · enlace ${s.fn}→${s.tn}</div>`
+      +`<div class="fr">`
+      +Array.from({length:Math.min(s.nf,8)},(_,i)=>`<div class="fs o" style="min-width:26px">F${i+1}</div>`).join('<span class="sep">→</span>')
+      +(s.nf>8?`<span class="sep">…</span>`:'')
+      +`</div><div style="font-size:10px;color:var(--tx3);margin-top:3px">`
+      +`Roteadores encaminham sem processar Fragment Extension Header — SEM remontagem.</div>`;
+
+  } else if(s.type==='reassemble'){
+    fd.innerHTML=`<div style="margin-bottom:5px;font-size:10px">`
+      +`<span style="color:#1D9E75;font-weight:bold">▶ Host B (destino final)</span>`
+      +` remonta ${s.nf} fragmento(s) → payload ${s.payload}B restaurado</div>`
+      +`<div class="fr">`
+      +Array.from({length:Math.min(s.nf,8)},(_,i)=>`<div class="fs o" style="min-width:24px">F${i+1}</div>`).join('<span class="sep">+</span>')
+      +(s.nf>8?`<span class="sep">+…</span>`:'')
+      +`<span class="sep">=</span>`
+      +`<div class="fs g" style="min-width:80px">payload OK</div>`
+      +`</div>`
+      +`<div style="font-size:10px;color:var(--tx3);margin-top:3px">`
+      +`Roteadores intermediários <strong>nunca</strong> remontam — RFC 791 §3.2 / RFC 8200 §4.5.</div>`;
+
+  } else if(s.type==='blackhole'){
+    fd.innerHTML=`<div class="fr"><div class="fs r" style="min-width:200px">▲ PMTUD Black Hole</div></div>`
+      +`<div style="font-size:10px;color:var(--tx3);margin-top:4px">`
+      +`ICMP filtrado. Fonte não sabe do problema. Solução: MSS clamping (`
+      +`iptables --TCPMSS --clamp-mss-to-pmtu) ou DPLPMTUD (RFC 8899).</div>`;
+
+  } else if(s.type==='retry'||s.type==='fwd_retry'){
+    fd.innerHTML=`<div class="fr">`
+      +`<div class="fs g" style="min-width:120px">Pacote: ${s.pmtu}B</div>`
+      +`<span class="sep">+</span>`
+      +`<div class="fs g" style="min-width:50px">DF=1 OK</div>`
+      +`</div><div style="font-size:10px;color:var(--tx3);margin-top:4px">`
+      +`PMTU descoberto via ICMP. Sem fragmentação. Cache PMTU armazenada por ${s.pmtu}B.</div>`;
+
+  } else if(s.type==='v6adjust'){
+    fd.innerHTML=`<div class="fr">`
+      +`<div class="fs r" style="min-width:140px">ICMPv6 PTB recebido</div>`
+      +`<span class="sep">→</span>`
+      +`<div class="fs g" style="min-width:140px">Ajuste: ${s.mtu}B</div>`
+      +`</div><div style="font-size:10px;color:var(--tx3);margin-top:4px">`
+      +`Fonte atualiza Path MTU para ${s.mtu}B e prepara nova sondagem (RFC 8200 §4.5).</div>`;
+
+  } else if(s.type==='v6probe_ok'){
+    fd.innerHTML=`<div class="fr">`
+      +`<div class="fs g" style="min-width:200px">✓ Sonda ${s.probeSize}B — passou em todos os enlaces</div>`
+      +`</div><div style="font-size:10px;color:var(--tx3);margin-top:4px">`
+      +`PMTU descoberto com sucesso. Fonte agora pode fragmentar e enviar o datagrama original.</div>`;
+
+  } else if(s.type==='forward'){
+    if(s.nf && s.nf>1){
+      fd.innerHTML=`<div style="color:var(--tx2);font-size:10px;margin-bottom:4px">`
+        +`${s.nf} fragmento(s) em trânsito · enlace ${s.fn}→${s.tn} (MTU ${s.link.mtu}B)</div>`
+        +`<div class="fr">`
+        +Array.from({length:Math.min(s.nf,8)},(_,i)=>`<div class="fs o" style="min-width:26px">F${i+1}</div>`).join('<span class="sep">→</span>')
+        +(s.nf>8?`<span class="sep">…</span>`:'')
+        +`</div><div style="font-size:10px;color:var(--tx3);margin-top:3px">`
+        +`Todos ≤ MTU ${s.link.mtu}B — encaminhados sem alteração. Roteador NÃO remonta.</div>`;
+    } else {
+      fd.innerHTML=`<div style="color:var(--tx2);font-size:11px">${s.note}</div>`;
+    }
+
+  } else {
+    fd.innerHTML=`<div style="color:var(--tx2);font-size:11px">${s.note}</div>`;
+  }
+}
+
+/* ══════════════════════════════════════════════════
+   UTILITÁRIOS
+══════════════════════════════════════════════════ */
+function updStats(){
+  document.getElementById('s-fr').textContent=nfrags;
+  document.getElementById('s-oh').textContent=ohStat+'B';
+  document.getElementById('s-pm').textContent=pmtStat?pmtStat+'B':'—';
+  document.getElementById('s-dr').textContent=drops;
+}
+
+function resetState(){
+  parts=[]; icmps=[]; drops=0; nfrags=0; ohStat=0; pmtStat=0; lt=0; updStats();
+  document.getElementById('fdb').textContent='Simulação em andamento…';
+}
+
+function resetSim(){
+  running=false; clearTimeout(tmr); resetState();
+  document.getElementById('b-send').disabled=false;
+  document.getElementById('b-step').disabled=true;
+  document.getElementById('log').innerHTML=
+    '<div class="en"><span class="ts">00:00</span><span class="in">Resetado.</span></div>';
+}
+
+function addLog(cls,msg){
+  lt++;
+  const mm=String(Math.floor(lt/60)).padStart(2,'0'), ss=String(lt%60).padStart(2,'0');
+  const el=document.createElement('div'); el.className='en';
+  el.innerHTML=`<span class="ts">${mm}:${ss}</span><span class="${cls}">${msg}</span>`;
+  const l=document.getElementById('log'); l.appendChild(el); l.scrollTop=l.scrollHeight;
+}
+
+function setMode(m){
+  mode=m;
+  document.querySelectorAll('.tab').forEach((b,i)=>b.classList.toggle('active',['ipv4','ipv6','pmtud4'][i]===m));
+  resetSim();
+}
+function onSz(v){ pktSize=parseInt(v); document.getElementById('sz-lbl').textContent=v+' B'; resetSim(); draw(); }
+function onScen(v){ scenario=v; resetSim(); draw(); }
+
+window.addEventListener('resize', draw);
+tick();
+</script>
+</body>
+</html>
