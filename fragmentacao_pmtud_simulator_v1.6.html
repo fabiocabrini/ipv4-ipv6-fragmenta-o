@@ -33,10 +33,15 @@
   @media(max-width:600px){ .controls { grid-template-columns: 1fr; } }
   .ctrl { background: var(--bg2); border: 0.5px solid var(--brd); border-radius: var(--rad); padding: 10px 12px; }
   .ctrl label { font-size: 10px; color: var(--tx3); display: block; margin-bottom: 5px; text-transform: uppercase; letter-spacing: .07em; }
+  .ctrl input[type=number] { font-family: var(--font); font-size: 12px; background: var(--bg); border: 0.5px solid var(--brd2); border-radius: var(--rad); padding: 5px 8px; color: var(--tx); width: 100%; }
   .crow { display: flex; align-items: center; gap: 8px; }
   .crow input[type=range] { flex: 1; accent-color: var(--inf); }
   .crow span { font-size: 12px; font-weight: bold; min-width: 50px; text-align: right; }
   select { font-family: var(--font); font-size: 12px; background: var(--bg); border: 0.5px solid var(--brd2); border-radius: var(--rad); padding: 5px 8px; color: var(--tx); width: 100%; cursor: pointer; }
+  .manual-grid { display: grid; grid-template-columns: repeat(4, minmax(110px, 1fr)); gap: 8px; }
+  .manual-item small { display: block; margin-bottom: 4px; font-size: 10px; color: var(--tx3); }
+  @media(max-width:760px){ .manual-grid { grid-template-columns: 1fr 1fr; } }
+  @media(max-width:460px){ .manual-grid { grid-template-columns: 1fr; } }
 
   #cvs { width: 100%; height: 320px; border: 0.5px solid var(--brd); border-radius: var(--rad); background: var(--bg2); display: block; }
 
@@ -99,7 +104,29 @@
       <option value="tunnel">Túnel GRE (+24B overhead por enlace)</option>
       <option value="mixed">Misto (Ethernet + PPPoE + ATM AAL5)</option>
       <option value="df">DF=1 Black Hole (ICMP filtrado)</option>
+      <option value="manual">Manual (definir MTU por enlace)</option>
     </select>
+  </div>
+  <div class="ctrl" id="manual-ctrl" style="grid-column:1/-1;display:none;">
+    <label>MTU manual por enlace (bytes)</label>
+    <div class="manual-grid">
+      <div class="manual-item">
+        <small>Host A → Router 1</small>
+        <input type="number" id="mtu-1" min="68" max="9000" value="1500" step="1" oninput="onManualMtuChange()" onchange="onManualMtuBlur('mtu-1',1500)" onblur="onManualMtuBlur('mtu-1',1500)">
+      </div>
+      <div class="manual-item">
+        <small>Router 1 → Router 2</small>
+        <input type="number" id="mtu-2" min="68" max="9000" value="1492" step="1" oninput="onManualMtuChange()" onchange="onManualMtuBlur('mtu-2',1492)" onblur="onManualMtuBlur('mtu-2',1492)">
+      </div>
+      <div class="manual-item">
+        <small>Router 2 → Router 3</small>
+        <input type="number" id="mtu-3" min="68" max="9000" value="1400" step="1" oninput="onManualMtuChange()" onchange="onManualMtuBlur('mtu-3',1400)" onblur="onManualMtuBlur('mtu-3',1400)">
+      </div>
+      <div class="manual-item">
+        <small>Router 3 → Host B</small>
+        <input type="number" id="mtu-4" min="68" max="9000" value="1500" step="1" oninput="onManualMtuChange()" onchange="onManualMtuBlur('mtu-4',1500)" onblur="onManualMtuBlur('mtu-4',1500)">
+      </div>
+    </div>
   </div>
 </div>
 
@@ -214,7 +241,52 @@ const TOPOS = {
   }
 };
 
-const T    = () => TOPOS[scenario];
+function clampMtu(v){
+  const n = Number.isFinite(v) ? v : 1500;
+  return Math.max(68, Math.min(9000, Math.round(n)));
+}
+
+function readManualMtu(id, fallback){
+  const el = document.getElementById(id);
+  if(!el) return fallback;
+  const raw = el.value.trim();
+  if(raw==='') return fallback;
+  const n = Number(raw);
+  if(!Number.isFinite(n)) return fallback;
+  return clampMtu(n);
+}
+
+function normalizeManualMtuInput(id, fallback){
+  const el = document.getElementById(id);
+  const val = readManualMtu(id, fallback);
+  if(el) el.value = String(val);
+  return val;
+}
+
+function manualTopo(){
+  const m1 = readManualMtu('mtu-1', 1500);
+  const m2 = readManualMtu('mtu-2', 1492);
+  const m3 = readManualMtu('mtu-3', 1400);
+  const m4 = readManualMtu('mtu-4', 1500);
+
+  return {
+    nodes: [
+      {id:'src',label:'Host A',  sub:'Origem',    x:.07},
+      {id:'r1', label:'Router 1',sub:'Manual',    x:.28},
+      {id:'r2', label:'Router 2',sub:'Manual',    x:.50},
+      {id:'r3', label:'Router 3',sub:'Manual',    x:.72},
+      {id:'dst',label:'Host B',  sub:'DESTINO',   x:.93},
+    ],
+    links:[
+      {from:'src',to:'r1', mtu:m1,label:String(m1),tech:'Manual' },
+      {from:'r1', to:'r2', mtu:m2,label:String(m2),tech:'Manual' },
+      {from:'r2', to:'r3', mtu:m3,label:String(m3),tech:'Manual' },
+      {from:'r3', to:'dst',mtu:m4,label:String(m4),tech:'Manual' },
+    ]
+  };
+}
+
+const T    = () => scenario==='manual' ? manualTopo() : TOPOS[scenario];
 const cw   = () => C.clientWidth;
 const nx   = id  => T().nodes.find(n=>n.id===id).x * cw();
 const dark = ()  => matchMedia('(prefers-color-scheme:dark)').matches;
@@ -878,9 +950,28 @@ function setMode(m){
   resetSim();
 }
 function onSz(v){ pktSize=parseInt(v); document.getElementById('sz-lbl').textContent=v+' B'; resetSim(); draw(); }
-function onScen(v){ scenario=v; resetSim(); draw(); }
+function onScen(v){
+  scenario=v;
+  document.getElementById('manual-ctrl').style.display = v==='manual' ? 'block' : 'none';
+  resetSim();
+  draw();
+}
+
+function onManualMtuChange(){
+  if(scenario!=='manual') return;
+  resetSim();
+  draw();
+}
+
+function onManualMtuBlur(id, fallback){
+  normalizeManualMtuInput(id, fallback);
+  if(scenario!=='manual') return;
+  resetSim();
+  draw();
+}
 
 window.addEventListener('resize', draw);
+onScen(scenario);
 tick();
 </script>
 </body>
